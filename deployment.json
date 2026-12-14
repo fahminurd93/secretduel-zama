@@ -1,0 +1,7 @@
+{
+  "network": "sepolia",
+  "chainId": 11155111,
+  "contract": "SecretDuel",
+  "address": "0xb59C12b70F170ADdf1aeeCB651cf6F4D37e3B1C8",
+  "deployer": "0xf38B5a06544eb35Bf49CB6917430274f6e615Be7"
+}

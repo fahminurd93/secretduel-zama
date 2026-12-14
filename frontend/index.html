@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SecretDuel — Confidential Rock · Paper · Scissors</title>
+<style>
+body{margin:0;font-family:system-ui,sans-serif;background:#0b0e1a;color:#eef1ff;display:flex;min-height:100vh;align-items:center;justify-content:center}
+main{max-width:640px;padding:32px;text-align:center}
+h1{font-size:44px;margin:0} .sub{color:#9aa7d0;line-height:1.5}
+.moves{display:flex;gap:16px;justify-content:center;margin:28px 0}
+button.move{font-size:56px;padding:22px 26px;border-radius:20px;border:2px solid #2b3560;background:#141a33;cursor:pointer;transition:.15s}
+button.move:hover{transform:translateY(-4px);border-color:#ffd60a}
+button.move.sel{border-color:#ffd60a;background:#232a52}
+#play{background:#ffd60a;color:#111;border:0;padding:14px 34px;font-size:18px;font-weight:700;border-radius:999px;cursor:pointer}
+#play:disabled{opacity:.4;cursor:wait}
+#status{margin-top:20px;color:#9aa7d0;min-height:24px;white-space:pre-line}
+#result{font-size:30px;font-weight:800;margin-top:12px}
+a{color:#ffd60a} .lock{font-size:14px;color:#7ee2a8}
+</style></head><body><main>
+<h1>🤫 SecretDuel</h1>
+<p class="sub">Rock · Paper · Scissors where <b>nobody can see your move</b> — not the house, not a block explorer, not a front-runner.
+Your move is FHE-encrypted in your browser, the house move is encrypted randomness generated onchain,
+and the winner is computed entirely over ciphertexts. Only the outcome is publicly decryptable:
+<b>anyone can verify the result, nobody can spy on the hands.</b></p>
+<p class="lock">🔒 Sepolia testnet · contract <a id="addr" target="_blank"></a></p>
+<div class="moves">
+<button class="move" data-m="0" title="Rock">🪨</button>
+<button class="move" data-m="1" title="Paper">📄</button>
+<button class="move" data-m="2" title="Scissors">✂️</button>
+</div>
+<button id="play">Connect wallet &amp; play</button>
+<div id="result"></div><div id="status"></div>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/ethers@6.13.4/dist/ethers.umd.min.js"></script>
+<script type="module">
+import { createInstance, SepoliaConfig } from "https://cdn.jsdelivr.net/npm/@zama-fhe/relayer-sdk@0.3.0-5/web.js";
+const CONTRACT = "0xb59C12b70F170ADdf1aeeCB651cf6F4D37e3B1C8";
+const ABI = ["function play(bytes32,bytes)","function lastOutcome(address) view returns (bytes32)","function roundsPlayed(address) view returns (uint256)"];
+document.getElementById("addr").textContent = CONTRACT.slice(0,10)+"…";
+document.getElementById("addr").href = "https://sepolia.etherscan.io/address/"+CONTRACT;
+let move = 1;
+const status = t => document.getElementById("status").textContent = t;
+document.querySelectorAll(".move").forEach(b=>b.onclick=()=>{move=+b.dataset.m;document.querySelectorAll(".move").forEach(x=>x.classList.toggle("sel",x===b));});
+document.querySelector('[data-m="1"]').classList.add("sel");
+document.getElementById("play").onclick = async () => {
+  const btn = document.getElementById("play"); btn.disabled = true;
+  try {
+    if (!window.ethereum) throw new Error("Install MetaMask (Sepolia) first");
+    const provider = new ethers.BrowserProvider(window.ethereum);
+    await provider.send("eth_requestAccounts", []);
+    const net = await provider.getNetwork();
+    if (net.chainId !== 11155111n) await provider.send("wallet_switchEthereumChain", [{chainId:"0xaa36a7"}]);
+    const signer = await provider.getSigner();
+    status("Encrypting your move with FHE…");
+    const fhevm = await createInstance({...SepoliaConfig, network: window.ethereum});
+    const enc = await fhevm.createEncryptedInput(CONTRACT, await signer.getAddress()).add8(move).encrypt();
+    status("Move sealed 🔒 Sending duel transaction…");
+    const duel = new ethers.Contract(CONTRACT, ABI, signer);
+    const tx = await duel.play(enc.handles[0], enc.inputProof);
+    status("Waiting for confirmation…\n"+tx.hash);
+    await tx.wait();
+    status("House move was encrypted randomness. Decrypting only the outcome…");
+    const handle = await duel.lastOutcome(await signer.getAddress());
+    const res = await fhevm.publicDecrypt([handle]);
+    const v = Number(Object.values(res.clearValues)[0]);
+    document.getElementById("result").textContent = ["🤝 Draw! +3 pts","🏆 You win! +10 pts","💀 House wins"][v];
+    status("Verified onchain. Your move and the house move were never revealed.");
+  } catch(e){ status("Error: "+(e.shortMessage||e.message)); }
+  btn.disabled = false; btn.textContent = "Play again";
+};
+</script></body></html>
